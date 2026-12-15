@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { AuthModule } from './auth/auth.module';
 import configuration from './config/configuration';
 import { HealthModule } from './health/health.module';
 
@@ -9,6 +11,17 @@ import { HealthModule } from './health/health.module';
     ConfigModule.forRoot({
       isGlobal: true,
       load: [configuration],
+    }),
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => ({
+        throttlers: [
+          {
+            ttl: configService.get<number>('throttleTtlMs', 60000),
+            limit: configService.get<number>('throttleAuthLimit', 10),
+          },
+        ],
+      }),
     }),
     MongooseModule.forRootAsync({
       inject: [ConfigService],
@@ -21,6 +34,7 @@ import { HealthModule } from './health/health.module';
       }),
     }),
     HealthModule,
+    AuthModule,
   ],
 })
 export class AppModule {}

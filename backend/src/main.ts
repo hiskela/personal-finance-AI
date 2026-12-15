@@ -2,6 +2,7 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import cookieParser = require('cookie-parser');
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 
@@ -11,6 +12,7 @@ async function bootstrap(): Promise<void> {
   const configService = app.get(ConfigService);
 
   app.use(helmet());
+  app.use(cookieParser());
 
   const corsOrigin = configService.get<string>(
     'corsOrigin',
@@ -37,6 +39,7 @@ async function bootstrap(): Promise<void> {
     )
     .setVersion('0.1.0')
     .addBearerAuth()
+    .addCookieAuth('pace_ai_access_token')
     .build();
   const document = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup('api/docs', app, document);

@@ -4,8 +4,13 @@ import type { NavSectionId } from './components/layout/Sidebar';
 import { FoundationOverviewPage } from './pages/FoundationOverviewPage';
 import { fetchAiHealth, fetchSystemHealth } from './services/api';
 import type { AiServiceHealth, BackendSystemHealth } from './types/health';
+import { AuthPage } from './pages/AuthPage';
+import { FinancialWorkspace } from './pages/FinancialWorkspace';
+import { getSession, signOut, type SessionUser } from './services/api';
 
 export function App() {
+  const [session, setSession] = useState<SessionUser | null>(null);
+  const [sessionLoading, setSessionLoading] = useState(true);
   const [activeSection, setActiveSection] = useState<NavSectionId>('overview');
   const [backendHealth, setBackendHealth] = useState<BackendSystemHealth | null>(null);
   const [aiHealth, setAiHealth] = useState<AiServiceHealth | null>(null);
@@ -49,6 +54,11 @@ export function App() {
     void loadHealth(false);
   }, [loadHealth]);
 
+  useEffect(() => { void getSession().then(result => setSession(result.user)).catch(() => setSession(null)).finally(() => setSessionLoading(false)); }, []);
+
+  if (sessionLoading) return <main className="grid min-h-screen place-items-center">Restoring your session…</main>;
+  if (!session) return <AuthPage onAuthenticated={setSession} />;
+
   const overallStatus: 'loading' | 'ok' | 'degraded' | 'offline' = loading
     ? 'loading'
     : !backendHealth
@@ -67,6 +77,8 @@ export function App() {
       onRefreshHealth={() => void loadHealth(true)}
       isRefreshing={refreshing}
     >
+      <div className="mb-5 flex justify-end"><button className="rounded-lg bg-white px-4 py-2 text-sm" onClick={() => void signOut().then(() => setSession(null)).catch(e => setError(e instanceof Error ? e.message : 'Could not sign out'))}>Sign out</button></div>
+      <FinancialWorkspace />
       <FoundationOverviewPage
         activeSection={activeSection}
         backendHealth={backendHealth}
