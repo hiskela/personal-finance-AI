@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   Target,
   UserCheck,
+  Wallet,
   X,
 } from 'lucide-react';
 
@@ -16,7 +17,11 @@ export type NavSectionId =
   | 'goals'
   | 'behaviour'
   | 'simulator'
-  | 'profile';
+  | 'profile'
+  | 'income'
+  | 'accounts'
+  | 'savings'
+  | 'obligations';
 
 interface NavItem {
   id: NavSectionId;
@@ -28,7 +33,11 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'System & Overview', phase: 'Phase 1', available: true, icon: LayoutDashboard },
-  { id: 'profile', label: 'Financial Profile', phase: 'Phase 2', available: false, icon: UserCheck },
+  { id: 'profile', label: 'Financial Profile', phase: 'Phase 2', available: true, icon: UserCheck },
+  { id: 'income', label: 'Income Sources', phase: 'Phase 2', available: true, icon: Wallet },
+  { id: 'accounts', label: 'Financial Accounts', phase: 'Phase 2', available: true, icon: Wallet },
+  { id: 'savings', label: 'Current Savings', phase: 'Phase 2', available: true, icon: Target },
+  { id: 'obligations', label: 'Obligations', phase: 'Phase 2', available: true, icon: Calculator },
   { id: 'transactions', label: 'Transactions', phase: 'Phase 3', available: false, icon: ArrowLeftRight },
   { id: 'goals', label: 'Savings Goals', phase: 'Phase 4', available: false, icon: Target },
   { id: 'behaviour', label: 'Behaviour AI', phase: 'Phase 5', available: false, icon: Brain },

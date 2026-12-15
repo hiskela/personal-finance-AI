@@ -9,11 +9,12 @@ const SECTIONS = [
   { id: 'obligation', label: 'Obligations', fields: ['name', 'amount', 'currency', 'frequency', 'dueDate', 'startDate', 'endDate', 'category', 'active'] },
 ];
 
-export function FinancialWorkspace() {
-  const [section, setSection] = useState(SECTIONS[0]); const [records, setRecords] = useState<FinancialRecord[]>([]);
+export function FinancialWorkspace({ activeSection }: { activeSection?: string }) {
+  const [section, setSection] = useState(SECTIONS.find(item => item.id === activeSection) ?? SECTIONS[0]); const [records, setRecords] = useState<FinancialRecord[]>([]);
   const [editing, setEditing] = useState<FinancialRecord | null>(null); const [busy, setBusy] = useState(false); const [message, setMessage] = useState('');
   async function load() { setBusy(true); try { setRecords(await listFinancial(section.id)); setMessage(''); } catch (e) { setMessage(e instanceof Error ? e.message : 'Could not load records'); } finally { setBusy(false); } }
   useEffect(() => { void load(); setEditing(null); }, [section]);
+  useEffect(() => { const selected = SECTIONS.find(item => item.id === activeSection); if (selected) setSection(selected); }, [activeSection]);
   async function submit(event: React.FormEvent<HTMLFormElement>) { event.preventDefault(); const values = new FormData(event.currentTarget); const data: Record<string, unknown> = {}; for (const field of section.fields) { const value = values.get(field); if (value !== null && String(value) !== '') data[field] = ['amount', 'openingBalance', 'currentBalance'].includes(field) ? Number(value) : value; }
     try { await saveFinancial(section.id, data, editing?._id); setEditing(null); setMessage('Saved successfully'); await load(); } catch (e) { setMessage(e instanceof Error ? e.message : 'Could not save'); }
   }

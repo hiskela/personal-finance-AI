@@ -22,6 +22,11 @@ export class FinancialRecordsService {
     return out;
   }
   list(owner: string, kind: string) { return this.model.find({ ownerId: new Types.ObjectId(owner), kind }).sort({ createdAt: -1 }).lean().exec(); }
+  async get(owner: string, kind: string, id: string) {
+    const result = await this.model.findOne({ _id: id, ownerId: owner, kind }).lean().exec();
+    if (!result) throw new NotFoundException('Record not found');
+    return result;
+  }
   create(owner: string, kind: string, data: Record<string, unknown>) { return this.model.create({ ownerId: new Types.ObjectId(owner), kind, data: this.clean(kind, data) }); }
   async update(owner: string, kind: string, id: string, data: Record<string, unknown>) {
     const result = await this.model.findOneAndUpdate({ _id: id, ownerId: owner, kind }, { $set: { data: this.clean(kind, data) } }, { new: true, runValidators: true }).lean().exec();

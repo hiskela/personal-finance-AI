@@ -16,6 +16,7 @@ class RecordDto { @IsObject() data!: Record<string, unknown>; }
 export class FinancialRecordsController {
   constructor(private readonly records: FinancialRecordsService) {}
   @Get(':kind') list(@CurrentUser() user: AuthenticatedUser, @Param('kind') kind: string) { return this.records.list(user.id, kind); }
+  @Get(':kind/:id') get(@CurrentUser() user: AuthenticatedUser, @Param('kind') kind: string, @Param('id') id: string) { return this.records.get(user.id, kind, id); }
   @UseGuards(CsrfGuard)
   @Post(':kind') create(@CurrentUser() user: AuthenticatedUser, @Param('kind') kind: string, @Body() dto: RecordDto) { return this.records.create(user.id, kind, dto.data); }
   @UseGuards(CsrfGuard)

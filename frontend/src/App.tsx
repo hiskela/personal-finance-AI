@@ -78,14 +78,13 @@ export function App() {
       isRefreshing={refreshing}
     >
       <div className="mb-5 flex justify-end"><button className="rounded-lg bg-white px-4 py-2 text-sm" onClick={() => void signOut().then(() => setSession(null)).catch(e => setError(e instanceof Error ? e.message : 'Could not sign out'))}>Sign out</button></div>
-      <FinancialWorkspace />
-      <FoundationOverviewPage
+      {activeSection === 'overview' ? <FoundationOverviewPage
         activeSection={activeSection}
         backendHealth={backendHealth}
         aiHealth={aiHealth}
         loading={loading}
         error={error}
-      />
+      /> : <FinancialWorkspace activeSection={activeSection} />}
     </AppShell>
   );
 }
