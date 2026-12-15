@@ -16,7 +16,7 @@ async function bootstrap(): Promise<void> {
 
   const corsOrigin = configService.get<string>(
     'corsOrigin',
-    'http://localhost:5173',
+    'http://localhost:5173,http://127.0.0.1:5173',
   );
   app.enableCors({
     origin: corsOrigin.split(',').map((origin) => origin.trim()),
