@@ -63,6 +63,12 @@ describe('FinancialRecordsService ownership and validation', () => {
     expect(accounts[sourceId].data.currentBalance).toBe(125.25);
   });
 
+  it('accumulates decimal transactions in integer cents', async () => {
+    await service.create(owner, 'transaction', { amount: 0.1, currency: 'ETB', type: 'income', accountId: sourceId, date: '2026-12-01' });
+    await service.create(owner, 'transaction', { amount: 0.2, currency: 'ETB', type: 'income', accountId: sourceId, date: '2026-12-01' });
+    expect(accounts[sourceId].data.currentBalance).toBe(100.3);
+  });
+
   it('debits an account for an expense and rejects overspending', async () => {
     await service.create(owner, 'transaction', { amount: 30, currency: 'ETB', type: 'expense', accountId: sourceId, date: '2026-12-01' });
     expect(accounts[sourceId].data.currentBalance).toBe(70);

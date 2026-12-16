@@ -13,6 +13,7 @@ const FIELDS: Record<string, string[]> = {
   goal: ['name', 'targetAmount', 'currentAmount', 'currency', 'deadline', 'priority', 'description'],
   budget: ['name', 'category', 'limitAmount', 'currency', 'period', 'startDate', 'active'],
 };
+const cents = (value: unknown) => Math.round(Number(value) * 100);
 
 @Injectable()
 export class FinancialRecordsService {
@@ -21,7 +22,7 @@ export class FinancialRecordsService {
     if (!FIELDS[kind]) throw new NotFoundException('Unknown financial resource');
     const out: Record<string, unknown> = {};
     for (const key of FIELDS[kind]) if (value[key] !== undefined) out[key] = value[key];
-    for (const key of ['amount', 'openingBalance', 'currentBalance', 'targetAmount', 'currentAmount', 'limitAmount']) if (out[key] !== undefined && (typeof out[key] !== 'number' || !Number.isFinite(out[key]) || (out[key] as number) < 0 || Math.round((out[key] as number) * 100) !== (out[key] as number) * 100)) throw new BadRequestException(`${key} must be a non-negative amount with at most two decimal places`);
+    for (const key of ['amount', 'openingBalance', 'currentBalance', 'targetAmount', 'currentAmount', 'limitAmount']) if (out[key] !== undefined && (typeof out[key] !== 'number' || !Number.isFinite(out[key]) || (out[key] as number) < 0 || Math.abs((out[key] as number) - cents(out[key]) / 100) > 1e-8)) throw new BadRequestException(`${key} must be a non-negative amount with at most two decimal places`);
     if (kind === 'transaction') {
       if (!Number.isFinite(out.amount as number) || (out.amount as number) <= 0) throw new BadRequestException('Transaction amount must be greater than zero');
       if (!['income', 'expense', 'transfer'].includes(String(out.type))) throw new BadRequestException('Invalid transaction type');
@@ -42,10 +43,10 @@ export class FinancialRecordsService {
   private async adjust(owner: string, id: string, amount: number) {
     const record = await this.model.findOne({ _id: id, ownerId: new Types.ObjectId(owner), kind: 'account' }).exec();
     if (!record) throw new BadRequestException('Account not found');
-    const current = Number(record.data.currentBalance ?? record.data.openingBalance ?? 0);
-    const next = Math.round((current + amount) * 100) / 100;
-    if (next < 0) throw new BadRequestException('Insufficient account balance');
-    record.data.currentBalance = next;
+    const currentCents = cents(record.data.currentBalance ?? record.data.openingBalance ?? 0);
+    const nextCents = currentCents + cents(amount);
+    if (nextCents < 0) throw new BadRequestException('Insufficient account balance');
+    record.data.currentBalance = nextCents / 100;
     await record.save();
   }
   private async apply(owner: string, data: Record<string, unknown>, direction: 1 | -1) {
@@ -72,8 +73,7 @@ export class FinancialRecordsService {
   private async createTransaction(owner: string, clean: Record<string, unknown>) {
       const source = await this.account(owner, String(clean.accountId), clean.currency);
       if (clean.type === 'transfer') await this.account(owner, String(clean.destinationAccountId), clean.currency);
-      if (clean.type === 'expense' && Number(source.data.currentBalance ?? source.data.openingBalance ?? 0) < Number(clean.amount)) throw new BadRequestException('Insufficient account balance');
-      if (clean.type === 'transfer' && Number(source.data.currentBalance ?? source.data.openingBalance ?? 0) < Number(clean.amount)) throw new BadRequestException('Insufficient account balance');
+      if ((clean.type === 'expense' || clean.type === 'transfer') && cents(source.data.currentBalance ?? source.data.openingBalance ?? 0) < cents(clean.amount)) throw new BadRequestException('Insufficient account balance');
       const [created] = await this.model.create([{ ownerId: new Types.ObjectId(owner), kind: 'transaction', data: clean }]);
       try { await this.apply(owner, clean, 1); } catch (error) { await this.model.deleteOne({ _id: created._id }).exec(); throw error; }
       return created;

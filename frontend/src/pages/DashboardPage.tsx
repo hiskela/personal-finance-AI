@@ -3,6 +3,8 @@ import { listFinancial, type FinancialRecord } from '../services/api';
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
 const money = (value: number, currency: string) => `${currency} ${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const sumRecords = (records: FinancialRecord[], key = 'amount') => records.reduce((sum, record) => sum + Math.round(Number(record.data[key] ?? 0) * 100), 0) / 100;
+const sumBalances = (records: FinancialRecord[]) => records.reduce((sum, record) => sum + Math.round(Number(record.data.currentBalance ?? record.data.openingBalance ?? 0) * 100), 0) / 100;
 
 export function DashboardPage() {
   const [accounts, setAccounts] = useState<FinancialRecord[]>([]);
@@ -19,20 +21,20 @@ export function DashboardPage() {
       .finally(() => setLoading(false));
   }, []);
   const currency = String(accounts[0]?.data.currency ?? 'ETB');
-  const accountTotal = accounts.filter(x => x.data.currency === currency).reduce((sum, x) => sum + Number(x.data.currentBalance ?? x.data.openingBalance ?? 0), 0);
+  const accountTotal = sumBalances(accounts.filter(x => x.data.currency === currency));
   const start = new Date(); start.setDate(1); start.setHours(0, 0, 0, 0);
   const period = transactions.filter(x => new Date(String(x.data.date)).getTime() >= start.getTime() && x.data.currency === currency);
-  const income = period.filter(x => x.data.type === 'income').reduce((sum, x) => sum + Number(x.data.amount), 0);
-  const expenses = period.filter(x => x.data.type === 'expense').reduce((sum, x) => sum + Number(x.data.amount), 0);
-  const currentSavings = accounts.filter(x => x.data.currency === currency && x.data.type === 'savings').reduce((sum, x) => sum + Number(x.data.currentBalance ?? x.data.openingBalance ?? 0), 0);
+  const income = sumRecords(period.filter(x => x.data.type === 'income'));
+  const expenses = sumRecords(period.filter(x => x.data.type === 'expense'));
+  const currentSavings = sumBalances(accounts.filter(x => x.data.currency === currency && x.data.type === 'savings'));
   const now = new Date();
   const cashFlow = Array.from({ length: 6 }, (_, offset) => {
     const month = new Date(now.getFullYear(), now.getMonth() - 5 + offset, 1);
     const key = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
     const monthRecords = transactions.filter(x => String(x.data.date ?? '').startsWith(key) && x.data.currency === currency);
-    return { month: month.toLocaleDateString(undefined, { month: 'short' }), income: monthRecords.filter(x => x.data.type === 'income').reduce((n, x) => n + Number(x.data.amount), 0), expenses: monthRecords.filter(x => x.data.type === 'expense').reduce((n, x) => n + Number(x.data.amount), 0) };
+    return { month: month.toLocaleDateString(undefined, { month: 'short' }), income: sumRecords(monthRecords.filter(x => x.data.type === 'income')), expenses: sumRecords(monthRecords.filter(x => x.data.type === 'expense')) };
   });
-  const categoryTotals = Object.entries(period.filter(x => x.data.type === 'expense').reduce<Record<string, number>>((group, x) => { const category = String(x.data.category || 'Uncategorized'); group[category] = (group[category] ?? 0) + Number(x.data.amount); return group; }, {})).map(([name, amount]) => ({ name, amount }));
+  const categoryTotals = Object.entries(period.filter(x => x.data.type === 'expense').reduce<Record<string, number>>((group, x) => { const category = String(x.data.category || 'Uncategorized'); group[category] = (group[category] ?? 0) + Math.round(Number(x.data.amount) * 100); return group; }, {})).map(([name, amount]) => ({ name, amount: amount / 100 }));
   const recurring = Object.values(transactions.filter(x => x.data.type === 'expense' && x.data.currency === currency && new Date(String(x.data.date)).getTime() >= new Date(now.getFullYear(), now.getMonth() - 3, 1).getTime()).reduce<Record<string, { name: string; amount: number; count: number }>>((groups, x) => { const amount = Number(x.data.amount); const name = String(x.data.category || x.data.description || 'Uncategorized'); const key = `${name.toLowerCase()}-${amount.toFixed(2)}`; groups[key] ??= { name, amount, count: 0 }; groups[key].count += 1; return groups; }, {})).filter(x => x.count >= 3);
   const upcoming = obligations.filter(o => o.data.active !== false && o.data.currency === currency && o.data.dueDate).map(o => ({ ...o, days: Math.ceil((new Date(String(o.data.dueDate)).getTime() - now.getTime()) / 86400000) })).filter(o => o.days <= 30).sort((a, b) => a.days - b.days);
   const budgetUsage = budgets.filter(b => b.data.active !== false && b.data.currency === currency).map(b => {
@@ -40,7 +42,7 @@ export function DashboardPage() {
     const start = new Date(startDate);
     if (b.data.period === 'weekly') { start.setDate(now.getDate() - now.getDay()); start.setHours(0, 0, 0, 0); }
     else { start.setFullYear(now.getFullYear(), now.getMonth(), 1); start.setHours(0, 0, 0, 0); }
-    const spent = transactions.filter(x => x.data.type === 'expense' && x.data.currency === currency && String(x.data.category ?? '').toLowerCase() === String(b.data.category ?? '').toLowerCase() && new Date(String(x.data.date)).getTime() >= start.getTime() && new Date(String(x.data.date)).getTime() <= now.getTime()).reduce((n, x) => n + Number(x.data.amount), 0);
+    const spent = sumRecords(transactions.filter(x => x.data.type === 'expense' && x.data.currency === currency && String(x.data.category ?? '').toLowerCase() === String(b.data.category ?? '').toLowerCase() && new Date(String(x.data.date)).getTime() >= start.getTime() && new Date(String(x.data.date)).getTime() <= now.getTime()));
     return { record: b, spent, limit: Number(b.data.limitAmount) };
   });
   if (loading) return <p className="rounded-xl bg-white p-6">Loading your financial overview…</p>;
