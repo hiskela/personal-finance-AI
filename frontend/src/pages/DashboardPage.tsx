@@ -1,22 +1,27 @@
 import { useEffect, useState } from 'react';
 import { listFinancial, type FinancialRecord } from '../services/api';
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import type { NavSectionId } from '../components/layout/Sidebar';
 
 const money = (value: number, currency: string) => `${currency} ${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const sumRecords = (records: FinancialRecord[], key = 'amount') => records.reduce((sum, record) => sum + Math.round(Number(record.data[key] ?? 0) * 100), 0) / 100;
 const sumBalances = (records: FinancialRecord[]) => records.reduce((sum, record) => sum + Math.round(Number(record.data.currentBalance ?? record.data.openingBalance ?? 0) * 100), 0) / 100;
 
-export function DashboardPage() {
+export function DashboardPage({ onNavigate }: { onNavigate: (section: NavSectionId) => void }) {
   const [accounts, setAccounts] = useState<FinancialRecord[]>([]);
   const [transactions, setTransactions] = useState<FinancialRecord[]>([]);
   const [goals, setGoals] = useState<FinancialRecord[]>([]);
   const [obligations, setObligations] = useState<FinancialRecord[]>([]);
   const [budgets, setBudgets] = useState<FinancialRecord[]>([]);
+  const [profile, setProfile] = useState<FinancialRecord[]>([]);
+  const [incomeSources, setIncomeSources] = useState<FinancialRecord[]>([]);
+  const [savings, setSavings] = useState<FinancialRecord[]>([]);
+  const [setupHidden, setSetupHidden] = useState(() => localStorage.getItem('pace-ai-setup-dismissed') === 'true');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   useEffect(() => {
-    void Promise.all([listFinancial('account'), listFinancial('transaction'), listFinancial('goal'), listFinancial('obligation'), listFinancial('budget')])
-      .then(([a, t, g, o, b]) => { setAccounts(a); setTransactions(t); setGoals(g); setObligations(o); setBudgets(b); })
+    void Promise.all([listFinancial('account'), listFinancial('transaction'), listFinancial('goal'), listFinancial('obligation'), listFinancial('budget'), listFinancial('profile'), listFinancial('income'), listFinancial('savings')])
+      .then(([a, t, g, o, b, p, i, s]) => { setAccounts(a); setTransactions(t); setGoals(g); setObligations(o); setBudgets(b); setProfile(p); setIncomeSources(i); setSavings(s); })
       .catch(e => setError(e instanceof Error ? e.message : 'Financial data is unavailable'))
       .finally(() => setLoading(false));
   }, []);
@@ -45,9 +50,19 @@ export function DashboardPage() {
     const spent = sumRecords(transactions.filter(x => x.data.type === 'expense' && x.data.currency === currency && String(x.data.category ?? '').toLowerCase() === String(b.data.category ?? '').toLowerCase() && new Date(String(x.data.date)).getTime() >= start.getTime() && new Date(String(x.data.date)).getTime() <= now.getTime()));
     return { record: b, spent, limit: Number(b.data.limitAmount) };
   });
+  const setupSteps: { label: string; section: NavSectionId; done: boolean }[] = [
+    { label: 'Add a financial profile and preferred currency', section: 'profile', done: profile.length > 0 },
+    { label: 'Add an income source', section: 'income', done: incomeSources.length > 0 },
+    { label: 'Add a financial account', section: 'accounts', done: accounts.length > 0 },
+    { label: 'Record current savings', section: 'savings', done: savings.length > 0 },
+    { label: 'Add a financial obligation', section: 'obligations', done: obligations.length > 0 },
+    { label: 'Record your first transaction', section: 'transactions', done: transactions.length > 0 },
+  ];
+  const setupComplete = setupSteps.filter(step => step.done).length;
   if (loading) return <p className="rounded-xl bg-white p-6">Loading your financial overview…</p>;
   return <div className="space-y-6">
     <header><p className="text-sm text-pace-muted">Overview</p><h1 className="text-2xl font-semibold text-pace-ink">Your finances, at a glance</h1><p className="mt-1 text-sm text-pace-muted">Current month · {currency}. Amounts in other currencies are kept separate.</p></header>
+    {setupComplete < setupSteps.length && <article className="rounded-xl border border-pace-border bg-white p-5"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold">Set up your financial workspace</h2><p className="mt-1 text-sm text-pace-muted">{setupComplete} of {setupSteps.length} suggested steps complete. You can skip these and return later.</p></div><div className="flex gap-2"><button onClick={() => setSetupHidden(value => { const next = !value; localStorage.setItem('pace-ai-setup-dismissed', String(next)); return next; })} className="rounded-lg border px-3 py-2 text-sm">{setupHidden ? 'Continue setup' : 'Skip for now'}</button></div></div>{!setupHidden && <><div className="mt-3 h-2 rounded bg-slate-100"><div className="h-2 rounded bg-emerald-600" style={{width:`${setupComplete / setupSteps.length * 100}%`}}/></div><ul className="mt-3 grid gap-2 sm:grid-cols-2">{setupSteps.map(step => <li key={step.section}><button onClick={() => onNavigate(step.section)} className="flex w-full items-center gap-2 rounded-lg bg-slate-50 p-3 text-left text-sm hover:bg-slate-100"><span aria-hidden="true" className={step.done ? 'text-emerald-700' : 'text-slate-400'}>{step.done ? '✓' : '○'}</span><span className={step.done ? 'text-slate-500 line-through' : 'text-pace-ink'}>{step.label}</span></button></li>)}</ul></>}</article>}
     {error && <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800">{error}</p>}
     {!accounts.length && <p className="rounded-xl border border-pace-border bg-white p-4 text-sm">Start by adding a financial account. Your overview will fill in as you record real financial activity.</p>}
     <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

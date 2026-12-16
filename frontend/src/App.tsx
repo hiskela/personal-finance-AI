@@ -79,7 +79,7 @@ export function App() {
       isRefreshing={refreshing}
     >
       <div className="mb-5 flex items-center justify-end gap-3">{error && <p role="status" className="text-sm text-rose-700">{error}</p>}<button className="rounded-lg bg-white px-4 py-2 text-sm" onClick={() => void signOut().then(() => setSession(null)).catch(e => setError(e instanceof Error ? e.message : 'Could not sign out'))}>Sign out</button></div>
-      {activeSection === 'overview' ? <Suspense fallback={<p className="rounded-xl bg-white p-6">Loading your overview…</p>}><DashboardPage /></Suspense> : <FinancialWorkspace activeSection={activeSection} />}
+      {activeSection === 'overview' ? <Suspense fallback={<p className="rounded-xl bg-white p-6">Loading your overview…</p>}><DashboardPage onNavigate={setActiveSection} /></Suspense> : <FinancialWorkspace activeSection={activeSection} />}
     </AppShell>
   );
 }
