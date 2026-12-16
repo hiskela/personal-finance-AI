@@ -94,6 +94,7 @@ export const FoundationOverviewPage: React.FC<FoundationOverviewPageProps> = ({
       savings: { name: 'Current Savings', phase: 'Phase 2' },
       obligations: { name: 'Financial Obligations', phase: 'Phase 2' },
       transactions: { name: 'Transaction Management', phase: 'Phase 3' },
+      expenses: { name: 'Expense Explorer', phase: 'Financial Analytics' },
       goals: { name: 'Savings Goals & Analytics', phase: 'Phase 4' },
       budgets: { name: 'Budgets', phase: 'Financial Planning' },
       behaviour: { name: 'Personalized Behaviour Learning', phase: 'Phase 5' },

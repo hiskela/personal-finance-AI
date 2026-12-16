@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Activity,
   ArrowLeftRight,
+  BarChart3,
   Brain,
   Calculator,
   LayoutDashboard,
@@ -14,6 +15,7 @@ import {
 export type NavSectionId =
   | 'overview'
   | 'transactions'
+  | 'expenses'
   | 'goals'
   | 'budgets'
   | 'behaviour'
@@ -35,6 +37,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Overview', phase: '', available: true, icon: LayoutDashboard },
   { id: 'transactions', label: 'Transactions', phase: '', available: true, icon: ArrowLeftRight },
+  { id: 'expenses', label: 'Expense Explorer', phase: '', available: true, icon: BarChart3 },
   { id: 'accounts', label: 'Accounts', phase: '', available: true, icon: Wallet },
   { id: 'income', label: 'Income sources', phase: '', available: true, icon: Wallet },
   { id: 'obligations', label: 'Obligations', phase: '', available: true, icon: Calculator },

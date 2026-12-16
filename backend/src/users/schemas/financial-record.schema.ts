@@ -12,3 +12,4 @@ export class FinancialRecord {
 
 export const FinancialRecordSchema = SchemaFactory.createForClass(FinancialRecord);
 FinancialRecordSchema.index({ ownerId: 1, kind: 1, createdAt: -1 });
+FinancialRecordSchema.index({ ownerId: 1, 'data.importFingerprint': 1 }, { unique: true, partialFilterExpression: { 'data.importFingerprint': { $exists: true } } });

@@ -4,7 +4,7 @@ import { FinancialRecordsService } from './financial-records.service';
 describe('FinancialRecordsService ownership and validation', () => {
   const owner = '507f1f77bcf86cd799439011';
   const model = {
-    find: jest.fn(() => ({ sort: jest.fn(() => ({ lean: jest.fn(() => ({ exec: jest.fn().mockResolvedValue([]) })) })) })),
+    find: jest.fn(() => { const query: Record<string, jest.Mock> = { sort: jest.fn(), limit: jest.fn(), lean: jest.fn(), exec: jest.fn() }; query.sort.mockReturnValue(query); query.limit.mockReturnValue(query); query.lean.mockReturnValue(query); query.exec.mockResolvedValue([]); return query; }),
     create: jest.fn(),
     findOneAndUpdate: jest.fn(() => ({ lean: jest.fn(() => ({ exec: jest.fn().mockResolvedValue(null) })) })),
     deleteOne: jest.fn(() => ({ exec: jest.fn().mockResolvedValue({ deletedCount: 0 }) })),
@@ -17,6 +17,7 @@ describe('FinancialRecordsService ownership and validation', () => {
   const destinationId = '507f1f77bcf86cd799439013';
   let accounts: Record<string, { data: Record<string, unknown>; save: jest.Mock }>;
   let transactions: Record<string, { _id: string; data: Record<string, unknown>; save: jest.Mock; deleteOne: jest.Mock; toObject: jest.Mock }>;
+  let confirmedRecords: Array<{ data: Record<string, unknown> }>;
   beforeEach(() => {
     jest.clearAllMocks();
     accounts = {
@@ -24,6 +25,13 @@ describe('FinancialRecordsService ownership and validation', () => {
       [destinationId]: { data: { currency: 'ETB', openingBalance: 20, currentBalance: 20 }, save: jest.fn().mockResolvedValue(undefined) },
     };
     transactions = {};
+    confirmedRecords = [];
+    model.find.mockImplementation(() => { const query: Record<string, jest.Mock> = { sort: jest.fn(), limit: jest.fn(), lean: jest.fn(), exec: jest.fn() }; query.sort.mockReturnValue(query); query.limit.mockReturnValue(query); query.lean.mockReturnValue(query); query.exec.mockResolvedValue(confirmedRecords); return query; });
+    model.exists.mockImplementation(async (query: Record<string, unknown>) => {
+      const fingerprint = query['data.importFingerprint'];
+      if (typeof fingerprint === 'string') return Object.values(transactions).some(record => record.data.importFingerprint === fingerprint) ? { _id: 'existing' } : null;
+      return null;
+    });
     model.findOne.mockImplementation((query: { _id: string; kind?: string }) => ({ exec: jest.fn().mockResolvedValue(query.kind === 'transaction' ? transactions[String(query._id)] ?? null : accounts[String(query._id)] ?? null) }));
     model.create.mockImplementation(async (input: Array<{ data: Record<string, unknown> }> | { data: Record<string, unknown> }) => {
       if (!Array.isArray(input)) return input;
@@ -51,6 +59,14 @@ describe('FinancialRecordsService ownership and validation', () => {
 
   it('rejects negative financial values', async () => {
     expect(() => service.create(owner, 'savings', { amount: -1 })).toThrow(BadRequestException);
+  });
+
+  it('validates expense priority and classification metadata', () => {
+    const base = { amount: 1, currency: 'ETB', type: 'expense', accountId: sourceId, date: '2026-12-01' };
+    expect(() => service.create(owner, 'transaction', { ...base, priority: 'essential' })).toThrow(BadRequestException);
+    expect(() => service.create(owner, 'transaction', { ...base, classificationConfidence: 1.5 })).toThrow(BadRequestException);
+    expect(() => service.create(owner, 'transaction', { ...base, classificationMethod: 'made_up_ai' })).toThrow(BadRequestException);
+    expect(() => service.create(owner, 'transaction', { ...base, date: '2026-02-31' })).toThrow(BadRequestException);
   });
 
   it('validates budget limits and periods', () => {
@@ -99,5 +115,35 @@ describe('FinancialRecordsService ownership and validation', () => {
     await service.remove(owner, 'transaction', 'txn-0');
     expect(accounts[sourceId].data.currentBalance).toBe(100);
     expect(transactions['txn-0'].deleteOne).toHaveBeenCalled();
+  });
+
+  it('imports expenses and skips repeated rows and repeated uploads', async () => {
+    const row = { amount: 10, currency: 'ETB', accountId: sourceId, date: '2026-12-01', description: 'Corner shop', merchant: 'Corner Shop', category: 'Shopping' };
+    const first = await service.importExpenses(owner, [row, row], 'batch-a');
+    expect(first).toMatchObject({ imported: 1, skipped: 1, failed: 0 });
+    const replay = await service.importExpenses(owner, [row], 'batch-b');
+    expect(replay).toMatchObject({ imported: 0, skipped: 1, failed: 0 });
+    expect(accounts[sourceId].data.currentBalance).toBe(90);
+  });
+
+  it('learns expense classification from confirmed history for the authenticated owner', async () => {
+    confirmedRecords = [1, 2].map(() => ({ data: { merchant: 'Fresh Market', category: 'Food and groceries', priority: 'need' } }));
+    const result = await service.suggestExpense(owner, 'weekly shop', 'Fresh Market');
+    expect(result).toMatchObject({ category: 'Food and groceries', priority: 'need', method: 'previous_user_confirmed', needsConfirmation: false });
+    expect(model.find).toHaveBeenCalledWith({ ownerId: expect.anything(), kind: 'transaction', 'data.classificationConfirmed': true });
+  });
+
+  it('returns invalid imported rows as errors without changing balances', async () => {
+    const results = await service.importExpenses(owner, [
+      { amount: -4, currency: 'ETB', accountId: sourceId, date: '2026-12-01', description: 'Invalid amount' },
+      { amount: 4, currency: 'USD', accountId: sourceId, date: '2026-12-01', description: 'Wrong currency' },
+    ], 'batch-invalid');
+    expect(results).toMatchObject({ imported: 0, skipped: 0, failed: 2 });
+    expect(accounts[sourceId].data.currentBalance).toBe(100);
+  });
+
+  it('persists custom category, priority, and user-confirmed classification separately', async () => {
+    await service.create(owner, 'transaction', { amount: 3, currency: 'ETB', type: 'expense', accountId: sourceId, date: '2026-12-01', category: 'My custom category', priority: 'want', classificationConfirmed: true, classificationCorrected: true, classificationMethod: 'user_confirmed' });
+    expect(transactions['txn-0'].data).toMatchObject({ category: 'My custom category', priority: 'want', classificationConfirmed: true, classificationCorrected: true, classificationMethod: 'user_confirmed', source: 'manual' });
   });
 });
