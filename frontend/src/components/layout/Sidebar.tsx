@@ -15,6 +15,7 @@ export type NavSectionId =
   | 'overview'
   | 'transactions'
   | 'goals'
+  | 'budgets'
   | 'behaviour'
   | 'simulator'
   | 'profile'
@@ -39,6 +40,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'obligations', label: 'Obligations', phase: '', available: true, icon: Calculator },
   { id: 'savings', label: 'Current savings', phase: '', available: true, icon: Target },
   { id: 'goals', label: 'Savings goals', phase: '', available: true, icon: Target },
+  { id: 'budgets', label: 'Budgets', phase: '', available: true, icon: Calculator },
   { id: 'profile', label: 'Profile', phase: '', available: true, icon: UserCheck },
   { id: 'behaviour', label: 'Insights', phase: 'Not ready', available: false, icon: Brain },
   { id: 'simulator', label: 'Purchase Simulator', phase: 'Not ready', available: false, icon: Calculator },

@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { AppShell } from './components/layout/AppShell';
 import type { NavSectionId } from './components/layout/Sidebar';
 import { fetchAiHealth, fetchSystemHealth } from './services/api';
 import type { AiServiceHealth, BackendSystemHealth } from './types/health';
 import { AuthPage } from './pages/AuthPage';
 import { FinancialWorkspace } from './pages/FinancialWorkspace';
-import { DashboardPage } from './pages/DashboardPage';
 import { getSession, signOut, type SessionUser } from './services/api';
+
+const DashboardPage = lazy(() => import('./pages/DashboardPage').then(module => ({ default: module.DashboardPage })));
 
 export function App() {
   const [session, setSession] = useState<SessionUser | null>(null);
@@ -78,7 +79,7 @@ export function App() {
       isRefreshing={refreshing}
     >
       <div className="mb-5 flex items-center justify-end gap-3">{error && <p role="status" className="text-sm text-rose-700">{error}</p>}<button className="rounded-lg bg-white px-4 py-2 text-sm" onClick={() => void signOut().then(() => setSession(null)).catch(e => setError(e instanceof Error ? e.message : 'Could not sign out'))}>Sign out</button></div>
-      {activeSection === 'overview' ? <DashboardPage /> : <FinancialWorkspace activeSection={activeSection} />}
+      {activeSection === 'overview' ? <Suspense fallback={<p className="rounded-xl bg-white p-6">Loading your overview…</p>}><DashboardPage /></Suspense> : <FinancialWorkspace activeSection={activeSection} />}
     </AppShell>
   );
 }

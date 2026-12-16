@@ -11,6 +11,7 @@ const FIELDS: Record<string, string[]> = {
   obligation: ['name', 'amount', 'currency', 'frequency', 'dueDate', 'startDate', 'endDate', 'category', 'active'],
   transaction: ['amount', 'currency', 'type', 'category', 'accountId', 'destinationAccountId', 'date', 'description', 'notes'],
   goal: ['name', 'targetAmount', 'currentAmount', 'currency', 'deadline', 'priority', 'description'],
+  budget: ['name', 'category', 'limitAmount', 'currency', 'period', 'startDate', 'active'],
 };
 
 @Injectable()
@@ -20,7 +21,7 @@ export class FinancialRecordsService {
     if (!FIELDS[kind]) throw new NotFoundException('Unknown financial resource');
     const out: Record<string, unknown> = {};
     for (const key of FIELDS[kind]) if (value[key] !== undefined) out[key] = value[key];
-    for (const key of ['amount', 'openingBalance', 'currentBalance', 'targetAmount', 'currentAmount']) if (out[key] !== undefined && (typeof out[key] !== 'number' || !Number.isFinite(out[key]) || (out[key] as number) < 0 || Math.round((out[key] as number) * 100) !== (out[key] as number) * 100)) throw new BadRequestException(`${key} must be a non-negative amount with at most two decimal places`);
+    for (const key of ['amount', 'openingBalance', 'currentBalance', 'targetAmount', 'currentAmount', 'limitAmount']) if (out[key] !== undefined && (typeof out[key] !== 'number' || !Number.isFinite(out[key]) || (out[key] as number) < 0 || Math.round((out[key] as number) * 100) !== (out[key] as number) * 100)) throw new BadRequestException(`${key} must be a non-negative amount with at most two decimal places`);
     if (kind === 'transaction') {
       if (!Number.isFinite(out.amount as number) || (out.amount as number) <= 0) throw new BadRequestException('Transaction amount must be greater than zero');
       if (!['income', 'expense', 'transfer'].includes(String(out.type))) throw new BadRequestException('Invalid transaction type');
@@ -28,6 +29,7 @@ export class FinancialRecordsService {
       if (out.type === 'transfer' && (!out.destinationAccountId || String(out.accountId) === String(out.destinationAccountId))) throw new BadRequestException('Choose a different destination account for transfers');
       if (out.type !== 'transfer') delete out.destinationAccountId;
     }
+    if (kind === 'budget' && (!out.name || !out.category || !out.currency || !['weekly', 'monthly'].includes(String(out.period)) || !Number.isFinite(out.limitAmount as number) || (out.limitAmount as number) <= 0)) throw new BadRequestException('Budget name, category, positive limit, currency and weekly or monthly period are required');
     return out;
   }
   private async account(owner: string, id: string, currency: unknown) {

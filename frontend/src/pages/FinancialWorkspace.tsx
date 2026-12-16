@@ -9,18 +9,26 @@ const SECTIONS = [
   { id: 'obligation', label: 'Obligations', fields: ['name', 'amount', 'currency', 'frequency', 'dueDate', 'startDate', 'endDate', 'category', 'active'] },
   { id: 'transaction', label: 'Transactions', fields: ['type', 'amount', 'currency', 'category', 'accountId', 'destinationAccountId', 'date', 'description', 'notes'] },
   { id: 'goal', label: 'Savings goals', fields: ['name', 'targetAmount', 'currentAmount', 'currency', 'deadline', 'priority', 'description'] },
+  { id: 'budget', label: 'Budgets', fields: ['name', 'category', 'limitAmount', 'currency', 'period', 'startDate', 'active'] },
 ];
 
 const labelOf = (field: string) => field.replace(/[A-Z]/g, c => ` ${c}`).replace(/^./, c => c.toUpperCase());
 
 export function FinancialWorkspace({ activeSection }: { activeSection?: string }) {
-  const sectionId = activeSection === 'accounts' ? 'account' : activeSection === 'goals' ? 'goal' : activeSection === 'transactions' ? 'transaction' : activeSection === 'savings' ? 'savings' : activeSection ?? 'profile';
+  const sectionId = activeSection === 'accounts' ? 'account' : activeSection === 'goals' ? 'goal' : activeSection === 'budgets' ? 'budget' : activeSection === 'transactions' ? 'transaction' : activeSection === 'savings' ? 'savings' : activeSection ?? 'profile';
   const [section, setSection] = useState(SECTIONS.find(item => item.id === sectionId) ?? SECTIONS[0]);
   const [records, setRecords] = useState<FinancialRecord[]>([]);
   const [accounts, setAccounts] = useState<FinancialRecord[]>([]);
   const [editing, setEditing] = useState<FinancialRecord | null>(null);
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
+  const [search, setSearch] = useState('');
+  const [filterType, setFilterType] = useState('');
+  const [filterCategory, setFilterCategory] = useState('');
+  const [filterAccount, setFilterAccount] = useState('');
+  const [filterFrom, setFilterFrom] = useState('');
+  const [filterTo, setFilterTo] = useState('');
 
   async function load() {
     setBusy(true);
@@ -35,16 +43,19 @@ export function FinancialWorkspace({ activeSection }: { activeSection?: string }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
+    setSaving(true);
     const values = new FormData(event.currentTarget);
     const data: Record<string, unknown> = {};
     for (const field of section.fields) {
       const value = values.get(field);
       if (value === null || String(value) === '') continue;
-      data[field] = ['amount', 'openingBalance', 'currentBalance', 'targetAmount', 'currentAmount'].includes(field)
+      data[field] = ['amount', 'openingBalance', 'currentBalance', 'targetAmount', 'currentAmount', 'limitAmount'].includes(field)
         ? Number(value) : field === 'active' ? value === 'true' : value;
     }
     try { await saveFinancial(section.id, data, editing?._id); setEditing(null); setMessage('Saved successfully'); await load(); }
     catch (e) { setMessage(e instanceof Error ? e.message : 'Could not save'); }
+    finally { setSaving(false); }
   }
 
   async function remove(id: string) {
@@ -63,15 +74,27 @@ export function FinancialWorkspace({ activeSection }: { activeSection?: string }
       return <select {...common} key={field} defaultValue={String(editing?.data[field] ?? '')}><option value="">Select account</option>{accounts.map(account => <option key={account._id} value={account._id}>{String(account.data.name)} · {String(account.data.currency)}</option>)}</select>;
     }
     const numeric = ['amount', 'openingBalance', 'currentBalance', 'targetAmount', 'currentAmount'].includes(field);
+    const isNumeric = numeric || field === 'limitAmount';
     const date = field.toLowerCase().includes('date') || field === 'deadline';
-    return <input {...common} key={field} type={date ? 'date' : numeric ? 'number' : 'text'} step={numeric ? '0.01' : undefined} min={numeric ? '0' : undefined} />;
+    return <input {...common} key={field} type={date ? 'date' : isNumeric ? 'number' : 'text'} step={isNumeric ? '0.01' : undefined} min={isNumeric ? '0' : undefined} />;
   }
+
+  const visibleRecords = records.filter(record => {
+    if (section.id !== 'transaction') return true;
+    const value = record.data;
+    const text = [value.description, value.category, value.notes].map(x => String(x ?? '').toLowerCase()).join(' ');
+    const date = String(value.date ?? '').slice(0, 10);
+    return (!search || text.includes(search.toLowerCase())) && (!filterType || value.type === filterType) &&
+      (!filterCategory || String(value.category ?? '').toLowerCase().includes(filterCategory.toLowerCase())) &&
+      (!filterAccount || value.accountId === filterAccount || value.destinationAccountId === filterAccount) &&
+      (!filterFrom || date >= filterFrom) && (!filterTo || date <= filterTo);
+  });
 
   return <div className="space-y-6">
     <nav className="flex flex-wrap gap-2" aria-label="Financial sections">{SECTIONS.map(item => <button key={item.id} onClick={() => setSection(item)} className={`rounded-lg px-4 py-2 ${item.id === section.id ? 'bg-pace-ink text-white' : 'bg-white text-pace-ink'}`}>{item.label}</button>)}</nav>
     <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]">
-      <div className="space-y-3">{message && <p role="status" className="rounded-lg bg-white p-3 text-sm">{message}</p>}{busy ? <p>Loading…</p> : records.length === 0 ? <p className="rounded-xl bg-white p-6">No {section.label.toLowerCase()} yet.</p> : records.map(record => <article key={record._id} className="flex items-center justify-between gap-3 rounded-xl bg-white p-4"><div><strong>{String(record.data.name ?? record.data.description ?? record.data.fullName ?? record.data.location ?? section.label)}</strong><p className="text-sm text-slate-500">{String(record.data.type ?? '')} {String(record.data.amount ?? record.data.preferredCurrency ?? record.data.country ?? '')} {String(record.data.currency ?? '')}</p></div><div className="flex gap-2"><button onClick={() => setEditing(record)} className="text-sm text-blue-700">Edit</button><button onClick={() => void remove(record._id)} className="text-sm text-red-700">Delete</button></div></article>)}</div>
-      <form onSubmit={submit} className="space-y-3 rounded-xl bg-white p-5"><h2 className="font-semibold">{editing ? 'Edit' : 'Add'} {section.label}</h2>{section.fields.map(field => <label key={field} className="block text-sm">{labelOf(field)}{renderField(field)}</label>)}<button className="w-full rounded-lg bg-pace-accent p-3 font-medium text-white">Save</button>{editing && <button type="button" onClick={() => setEditing(null)} className="w-full text-sm">Cancel edit</button>}</form>
+      <div className="space-y-3">{message && <p role="status" className="rounded-lg bg-white p-3 text-sm">{message}</p>}{section.id === 'transaction' && <div className="grid gap-2 rounded-xl bg-white p-3 sm:grid-cols-2 xl:grid-cols-3"><input aria-label="Search transactions" placeholder="Search description or notes" value={search} onChange={e => setSearch(e.target.value)} className="rounded-lg border p-2"/><select aria-label="Filter by type" value={filterType} onChange={e => setFilterType(e.target.value)} className="rounded-lg border p-2"><option value="">All types</option><option value="income">Income</option><option value="expense">Expense</option><option value="transfer">Transfer</option></select><input aria-label="Filter by category" placeholder="Category" value={filterCategory} onChange={e => setFilterCategory(e.target.value)} className="rounded-lg border p-2"/><select aria-label="Filter by account" value={filterAccount} onChange={e => setFilterAccount(e.target.value)} className="rounded-lg border p-2"><option value="">All accounts</option>{accounts.map(account => <option key={account._id} value={account._id}>{String(account.data.name)}</option>)}</select><input aria-label="From date" type="date" value={filterFrom} onChange={e => setFilterFrom(e.target.value)} className="rounded-lg border p-2"/><input aria-label="To date" type="date" value={filterTo} onChange={e => setFilterTo(e.target.value)} className="rounded-lg border p-2"/></div>}{busy ? <p>Loading…</p> : visibleRecords.length === 0 ? <p className="rounded-xl bg-white p-6">No matching {section.label.toLowerCase()}.</p> : visibleRecords.map(record => <article key={record._id} className="flex items-center justify-between gap-3 rounded-xl bg-white p-4"><div><strong>{String(record.data.name ?? record.data.description ?? record.data.fullName ?? record.data.location ?? section.label)}</strong><p className="text-sm text-slate-500">{String(record.data.type ?? '')} {String(record.data.amount ?? record.data.limitAmount ?? record.data.preferredCurrency ?? record.data.country ?? '')} {String(record.data.currency ?? '')} · {String(record.data.date ?? '')}</p></div><div className="flex gap-2"><button onClick={() => setEditing(record)} className="text-sm text-blue-700">Edit</button><button onClick={() => void remove(record._id)} className="text-sm text-red-700">Delete</button></div></article>)}</div>
+      <form onSubmit={submit} className="space-y-3 rounded-xl bg-white p-5"><h2 className="font-semibold">{editing ? 'Edit' : 'Add'} {section.label}</h2>{section.fields.map(field => <label key={field} className="block text-sm">{labelOf(field)}{renderField(field)}</label>)}<button disabled={saving} className="w-full rounded-lg bg-pace-accent p-3 font-medium text-white disabled:opacity-60">{saving ? 'Saving…' : 'Save'}</button>{editing && <button type="button" onClick={() => setEditing(null)} className="w-full text-sm">Cancel edit</button>}</form>
     </section>
   </div>;
 }

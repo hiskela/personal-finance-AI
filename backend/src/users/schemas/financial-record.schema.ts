@@ -6,7 +6,7 @@ export type FinancialRecordDocument = HydratedDocument<FinancialRecord>;
 @Schema({ timestamps: true, collection: 'financial_records', strict: true })
 export class FinancialRecord {
   @Prop({ type: Types.ObjectId, required: true, index: true }) ownerId!: Types.ObjectId;
-  @Prop({ required: true, enum: ['profile', 'income', 'account', 'savings', 'obligation', 'transaction', 'goal'], index: true }) kind!: string;
+  @Prop({ required: true, enum: ['profile', 'income', 'account', 'savings', 'obligation', 'transaction', 'goal', 'budget'], index: true }) kind!: string;
   @Prop({ type: Object, required: true }) data!: Record<string, unknown>;
 }
 

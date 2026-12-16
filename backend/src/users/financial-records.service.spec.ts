@@ -25,13 +25,16 @@ describe('FinancialRecordsService ownership and validation', () => {
     };
     transactions = {};
     model.findOne.mockImplementation((query: { _id: string; kind?: string }) => ({ exec: jest.fn().mockResolvedValue(query.kind === 'transaction' ? transactions[String(query._id)] ?? null : accounts[String(query._id)] ?? null) }));
-    model.create.mockImplementation(async (docs: Array<{ data: Record<string, unknown> }>) => docs.map((doc, index) => {
+    model.create.mockImplementation(async (input: Array<{ data: Record<string, unknown> }> | { data: Record<string, unknown> }) => {
+      if (!Array.isArray(input)) return input;
+      return input.map((doc, index) => {
       const id = `txn-${Object.keys(transactions).length + index}`;
       const record: (typeof transactions)[string] = { _id: id, data: doc.data, save: jest.fn().mockResolvedValue(undefined), deleteOne: jest.fn().mockResolvedValue(undefined), toObject: jest.fn() };
       record.toObject.mockImplementation(() => ({ _id: id, data: record.data }));
       transactions[id] = record;
       return record;
-    }));
+      });
+    });
   });
 
   it('filters list queries by owner and kind', async () => {
@@ -48,6 +51,11 @@ describe('FinancialRecordsService ownership and validation', () => {
 
   it('rejects negative financial values', async () => {
     expect(() => service.create(owner, 'savings', { amount: -1 })).toThrow(BadRequestException);
+  });
+
+  it('validates budget limits and periods', () => {
+    expect(() => service.create(owner, 'budget', { name: 'Food', category: 'Food', limitAmount: 100, currency: 'ETB', period: 'yearly' })).toThrow(BadRequestException);
+    expect(() => service.create(owner, 'budget', { name: 'Food', category: 'Food', limitAmount: 100, currency: 'ETB', period: 'monthly' })).not.toThrow();
   });
 
   it('credits an account for received income', async () => {
