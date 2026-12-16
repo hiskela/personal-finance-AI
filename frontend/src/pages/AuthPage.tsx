@@ -6,7 +6,7 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (user: SessionU
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   async function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setError(''); setBusy(true);
+    event.preventDefault(); if (busy) return; setError(''); setBusy(true);
     const values = new FormData(event.currentTarget);
     try {
       const result = register
