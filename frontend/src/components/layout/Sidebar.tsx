@@ -32,16 +32,16 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'overview', label: 'System & Overview', phase: 'Phase 1', available: true, icon: LayoutDashboard },
-  { id: 'profile', label: 'Financial Profile', phase: 'Phase 2', available: true, icon: UserCheck },
-  { id: 'income', label: 'Income Sources', phase: 'Phase 2', available: true, icon: Wallet },
-  { id: 'accounts', label: 'Financial Accounts', phase: 'Phase 2', available: true, icon: Wallet },
-  { id: 'savings', label: 'Current Savings', phase: 'Phase 2', available: true, icon: Target },
-  { id: 'obligations', label: 'Obligations', phase: 'Phase 2', available: true, icon: Calculator },
-  { id: 'transactions', label: 'Transactions', phase: 'Phase 3', available: false, icon: ArrowLeftRight },
-  { id: 'goals', label: 'Savings Goals', phase: 'Phase 4', available: false, icon: Target },
-  { id: 'behaviour', label: 'Behaviour AI', phase: 'Phase 5', available: false, icon: Brain },
-  { id: 'simulator', label: 'Purchase Simulator', phase: 'Phase 7', available: false, icon: Calculator },
+  { id: 'overview', label: 'Overview', phase: '', available: true, icon: LayoutDashboard },
+  { id: 'transactions', label: 'Transactions', phase: '', available: true, icon: ArrowLeftRight },
+  { id: 'accounts', label: 'Accounts', phase: '', available: true, icon: Wallet },
+  { id: 'income', label: 'Income sources', phase: '', available: true, icon: Wallet },
+  { id: 'obligations', label: 'Obligations', phase: '', available: true, icon: Calculator },
+  { id: 'savings', label: 'Current savings', phase: '', available: true, icon: Target },
+  { id: 'goals', label: 'Savings goals', phase: '', available: true, icon: Target },
+  { id: 'profile', label: 'Profile', phase: '', available: true, icon: UserCheck },
+  { id: 'behaviour', label: 'Insights', phase: 'Not ready', available: false, icon: Brain },
+  { id: 'simulator', label: 'Purchase Simulator', phase: 'Not ready', available: false, icon: Calculator },
 ];
 
 interface SidebarProps {
@@ -88,6 +88,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 key={item.id}
                 type="button"
+                disabled={!item.available}
                 onClick={() => {
                   onSelectSection(item.id);
                   onCloseMobile();
@@ -95,7 +96,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition-colors ${
                   isActive
                     ? 'bg-slate-800/90 font-medium text-white'
-                    : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'
+                    : item.available ? 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200' : 'cursor-not-allowed text-slate-600'
                 }`}
               >
                 <span className="flex items-center gap-3">

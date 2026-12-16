@@ -8,8 +8,31 @@ describe('FinancialRecordsService ownership and validation', () => {
     create: jest.fn(),
     findOneAndUpdate: jest.fn(() => ({ lean: jest.fn(() => ({ exec: jest.fn().mockResolvedValue(null) })) })),
     deleteOne: jest.fn(() => ({ exec: jest.fn().mockResolvedValue({ deletedCount: 0 }) })),
+    exists: jest.fn().mockResolvedValue(null),
+    findOne: jest.fn(),
+    updateOne: jest.fn(() => ({ exec: jest.fn().mockResolvedValue({ modifiedCount: 1 }) })),
   };
   const service = new FinancialRecordsService(model as never);
+  const sourceId = '507f1f77bcf86cd799439012';
+  const destinationId = '507f1f77bcf86cd799439013';
+  let accounts: Record<string, { data: Record<string, unknown>; save: jest.Mock }>;
+  let transactions: Record<string, { _id: string; data: Record<string, unknown>; save: jest.Mock; deleteOne: jest.Mock; toObject: jest.Mock }>;
+  beforeEach(() => {
+    jest.clearAllMocks();
+    accounts = {
+      [sourceId]: { data: { currency: 'ETB', openingBalance: 100, currentBalance: 100 }, save: jest.fn().mockResolvedValue(undefined) },
+      [destinationId]: { data: { currency: 'ETB', openingBalance: 20, currentBalance: 20 }, save: jest.fn().mockResolvedValue(undefined) },
+    };
+    transactions = {};
+    model.findOne.mockImplementation((query: { _id: string; kind?: string }) => ({ exec: jest.fn().mockResolvedValue(query.kind === 'transaction' ? transactions[String(query._id)] ?? null : accounts[String(query._id)] ?? null) }));
+    model.create.mockImplementation(async (docs: Array<{ data: Record<string, unknown> }>) => docs.map((doc, index) => {
+      const id = `txn-${Object.keys(transactions).length + index}`;
+      const record: (typeof transactions)[string] = { _id: id, data: doc.data, save: jest.fn().mockResolvedValue(undefined), deleteOne: jest.fn().mockResolvedValue(undefined), toObject: jest.fn() };
+      record.toObject.mockImplementation(() => ({ _id: id, data: record.data }));
+      transactions[id] = record;
+      return record;
+    }));
+  });
 
   it('filters list queries by owner and kind', async () => {
     await service.list(owner, 'income');
@@ -25,5 +48,42 @@ describe('FinancialRecordsService ownership and validation', () => {
 
   it('rejects negative financial values', async () => {
     expect(() => service.create(owner, 'savings', { amount: -1 })).toThrow(BadRequestException);
+  });
+
+  it('credits an account for received income', async () => {
+    await service.create(owner, 'transaction', { amount: 25.25, currency: 'ETB', type: 'income', accountId: sourceId, date: '2026-12-01' });
+    expect(accounts[sourceId].data.currentBalance).toBe(125.25);
+  });
+
+  it('debits an account for an expense and rejects overspending', async () => {
+    await service.create(owner, 'transaction', { amount: 30, currency: 'ETB', type: 'expense', accountId: sourceId, date: '2026-12-01' });
+    expect(accounts[sourceId].data.currentBalance).toBe(70);
+    await expect(service.create(owner, 'transaction', { amount: 100, currency: 'ETB', type: 'expense', accountId: sourceId, date: '2026-12-01' })).rejects.toThrow(BadRequestException);
+  });
+
+  it('moves balances for a transfer without treating it as income or expense', async () => {
+    await service.create(owner, 'transaction', { amount: 35, currency: 'ETB', type: 'transfer', accountId: sourceId, destinationAccountId: destinationId, date: '2026-12-01' });
+    expect(accounts[sourceId].data.currentBalance).toBe(65);
+    expect(accounts[destinationId].data.currentBalance).toBe(55);
+  });
+
+  it('rejects transfers across currencies and between the same account', async () => {
+    accounts[destinationId].data.currency = 'USD';
+    await expect(service.create(owner, 'transaction', { amount: 5, currency: 'ETB', type: 'transfer', accountId: sourceId, destinationAccountId: destinationId, date: '2026-12-01' })).rejects.toThrow(BadRequestException);
+    expect(() => service.create(owner, 'transaction', { amount: 5, currency: 'ETB', type: 'transfer', accountId: sourceId, destinationAccountId: sourceId, date: '2026-12-01' })).toThrow(BadRequestException);
+  });
+
+  it('reverses old balance effects when editing a transaction', async () => {
+    await service.create(owner, 'transaction', { amount: 20, currency: 'ETB', type: 'expense', accountId: sourceId, date: '2026-12-01' });
+    await service.update(owner, 'transaction', 'txn-0', { amount: 40, currency: 'ETB', type: 'expense', accountId: sourceId, date: '2026-12-02' });
+    expect(accounts[sourceId].data.currentBalance).toBe(60);
+    expect(transactions['txn-0'].data.amount).toBe(40);
+  });
+
+  it('reverses balance effects when deleting a transaction', async () => {
+    await service.create(owner, 'transaction', { amount: 20, currency: 'ETB', type: 'expense', accountId: sourceId, date: '2026-12-01' });
+    await service.remove(owner, 'transaction', 'txn-0');
+    expect(accounts[sourceId].data.currentBalance).toBe(100);
+    expect(transactions['txn-0'].deleteOne).toHaveBeenCalled();
   });
 });
