@@ -36,6 +36,22 @@ export const signIn = (email: string, password: string) => authRequest<{ user: S
 export const signUp = (fullName: string, email: string, password: string, confirmPassword: string) => authRequest<{ user: SessionUser }>('/auth/register', { fullName, email, password, confirmPassword });
 export const signOut = () => authRequest<{ message: string }>('/auth/logout', {});
 export interface FinancialRecord { _id: string; kind: string; data: Record<string, unknown> }
+export interface BudgetMetricsRecord {
+  budgetId: string; settings: Record<string, unknown>; name: string; budgetType: 'overall' | 'category'; period: 'weekly' | 'monthly' | 'custom'; category?: string; priority?: string; currency: string; limitAmount: number; spent: number; remaining: number; percentageUsed: number; transactionCount: number; averageTransaction: number; thresholds: number[]; status: string; startDate: string; endDate: string; periodKey: string; history: Array<{ periodKey: string; startDate: string; endDate: string; spent: number; limitAmount: number; percentageUsed: number }>;
+}
+export interface BudgetOverview {
+  asOf: string; transactionPolicy: string; budgets: BudgetMetricsRecord[];
+  totalsByCurrency: Array<{ currency: string; totalAllocation: number; uniqueExpensesCovered: number; activeBudgetCount: number }>;
+  alerts: FinancialRecord[];
+  insights: { highestSpendingCategories: Array<{ currency: string; category: string; spent: number }>; frequentlyExceededBudgets: Array<{ budgetId: string; name: string; exceededPeriods: number }>; spendingChanges: Array<{ budgetId: string; category?: string; currency: string; previousSpent: number; currentSpent: number; changePercent: number | null }>; belowBudgetCategories: Array<{ budgetId: string; category?: string; currency: string; spent: number; limitAmount: number; remaining: number }>; suggestedAmounts: Array<{ currency: string; category: string; suggestedMonthlyLimit: number; monthsWithRecordedExpenses: number; explanation: string }>; insufficientHistory: boolean };
+}
+export async function getBudgetOverview(asOf?: string): Promise<BudgetOverview> {
+  const suffix = asOf ? `?asOf=${encodeURIComponent(asOf)}` : '';
+  const response = await fetch(`${API_BASE_URL}/financial/budgets/overview${suffix}`, { credentials: 'include', headers: { Accept: 'application/json' } });
+  const value = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(value.message ?? 'Could not load budgets');
+  return value as BudgetOverview;
+}
 export interface ExpenseClassification { category: string; priority: 'need' | 'want' | 'emergency' | 'other'; confidence: number; method: 'rules' | 'previous_user_confirmed'; needsConfirmation: boolean; explanation: string }
 export async function classifyExpense(description: string, merchant?: string): Promise<ExpenseClassification> {
   const csrf = readCookie('pace_ai_csrf_token');

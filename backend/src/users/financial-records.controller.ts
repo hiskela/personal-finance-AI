@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import { ArrayMaxSize, IsArray, IsObject, IsOptional, IsString } from 'class-validator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -10,6 +10,7 @@ import { FinancialRecordsService } from './financial-records.service';
 class RecordDto { @IsObject() data!: Record<string, unknown>; }
 class ExpenseClassifyDto { @IsString() description!: string; @IsOptional() @IsString() merchant?: string; }
 class ExpenseImportDto { @IsString() importBatchReference!: string; @IsArray() @ArrayMaxSize(500) @IsObject({ each: true }) rows!: Record<string, unknown>[]; }
+class BudgetOverviewQueryDto { @IsOptional() @IsString() asOf?: string; }
 
 @ApiTags('Financial records')
 @ApiCookieAuth('pace_ai_access_token')
@@ -17,6 +18,8 @@ class ExpenseImportDto { @IsString() importBatchReference!: string; @IsArray() @
 @Controller('financial')
 export class FinancialRecordsController {
   constructor(private readonly records: FinancialRecordsService) {}
+  @Get('budgets/overview') budgetOverview(@CurrentUser() user: AuthenticatedUser, @Query() query: BudgetOverviewQueryDto) { return this.records.budgetOverview(user.id, query.asOf); }
+  @Get('budgets/alerts') budgetAlerts(@CurrentUser() user: AuthenticatedUser) { return this.records.listBudgetAlerts(user.id); }
   @Get(':kind') list(@CurrentUser() user: AuthenticatedUser, @Param('kind') kind: string) { return this.records.list(user.id, kind); }
   @Get(':kind/:id') get(@CurrentUser() user: AuthenticatedUser, @Param('kind') kind: string, @Param('id') id: string) { return this.records.get(user.id, kind, id); }
   @UseGuards(CsrfGuard)

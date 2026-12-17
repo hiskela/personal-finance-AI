@@ -70,8 +70,11 @@ describe('FinancialRecordsService ownership and validation', () => {
   });
 
   it('validates budget limits and periods', () => {
-    expect(() => service.create(owner, 'budget', { name: 'Food', category: 'Food', limitAmount: 100, currency: 'ETB', period: 'yearly' })).toThrow(BadRequestException);
-    expect(() => service.create(owner, 'budget', { name: 'Food', category: 'Food', limitAmount: 100, currency: 'ETB', period: 'monthly' })).not.toThrow();
+    const startDate = '2026-12-01';
+    expect(() => service.create(owner, 'budget', { name: 'Food', budgetType: 'category', category: 'Food', limitAmount: 100, currency: 'ETB', period: 'yearly', startDate })).toThrow(BadRequestException);
+    expect(() => service.create(owner, 'budget', { name: 'Food', budgetType: 'category', category: 'Food', limitAmount: 100, currency: 'ETB', period: 'monthly', startDate })).not.toThrow();
+    expect(() => service.create(owner, 'budget', { name: 'Trip', budgetType: 'overall', limitAmount: 0, currency: 'USD', period: 'custom', startDate, endDate: '2026-12-31' })).toThrow(BadRequestException);
+    expect(() => service.create(owner, 'budget', { name: 'Trip', budgetType: 'overall', limitAmount: 100, currency: 'USD', period: 'custom', startDate, endDate: '2026-11-30' })).toThrow(BadRequestException);
   });
 
   it('credits an account for received income', async () => {

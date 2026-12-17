@@ -4,6 +4,7 @@ import { Model, Types } from 'mongoose';
 import { createHash } from 'crypto';
 import { FinancialRecord, FinancialRecordDocument } from './schemas/financial-record.schema';
 import { normalizeMerchant, suggestExpense, type ExpenseSuggestion } from './expense-classifier';
+import { calculateBudgetMetrics, getBudgetWindow, isExpenseApplicableToBudget } from './budget-calculations';
 
 const FIELDS: Record<string, string[]> = {
   profile: ['fullName', 'preferredCurrency', 'country', 'planningPreferences'],
@@ -13,7 +14,7 @@ const FIELDS: Record<string, string[]> = {
   obligation: ['name', 'amount', 'currency', 'frequency', 'dueDate', 'startDate', 'endDate', 'category', 'active'],
   transaction: ['amount', 'currency', 'type', 'category', 'priority', 'accountId', 'destinationAccountId', 'date', 'description', 'merchant', 'notes', 'source', 'importBatchReference', 'importFingerprint', 'classificationMethod', 'classificationConfidence', 'classificationConfirmed', 'classificationCorrected', 'lineItems'],
   goal: ['name', 'targetAmount', 'currentAmount', 'currency', 'deadline', 'priority', 'description'],
-  budget: ['name', 'category', 'limitAmount', 'currency', 'period', 'startDate', 'active'],
+  budget: ['name', 'budgetType', 'category', 'priority', 'limitAmount', 'currency', 'period', 'startDate', 'endDate', 'notificationThresholds', 'active'],
 };
 const cents = (value: unknown) => Math.round(Number(value) * 100);
 function validTransactionDate(value: unknown): boolean {
@@ -51,7 +52,20 @@ export class FinancialRecordsService {
       if (out.classificationMethod === undefined) out.classificationMethod = out.classificationConfirmed ? 'user_confirmed' : 'rules';
       if (!['rules', 'previous_user_confirmed', 'user_confirmed'].includes(String(out.classificationMethod))) throw new BadRequestException('Invalid classification method');
     }
-    if (kind === 'budget' && (!out.name || !out.category || !out.currency || !['weekly', 'monthly'].includes(String(out.period)) || !Number.isFinite(out.limitAmount as number) || (out.limitAmount as number) <= 0)) throw new BadRequestException('Budget name, category, positive limit, currency and weekly or monthly period are required');
+    if (kind === 'budget') {
+      if (!out.name || !out.currency || !['weekly', 'monthly', 'custom'].includes(String(out.period)) || !Number.isFinite(out.limitAmount as number) || (out.limitAmount as number) <= 0 || !out.startDate || !validTransactionDate(out.startDate)) throw new BadRequestException('Budget name, positive limit, currency, valid period and start date are required');
+      out.budgetType ??= out.category ? 'category' : 'overall';
+      if (!['overall', 'category'].includes(String(out.budgetType))) throw new BadRequestException('Budget type must be overall or category');
+      if (out.budgetType === 'category' && (typeof out.category !== 'string' || !out.category.trim())) throw new BadRequestException('Category budgets require a category');
+      if (out.budgetType === 'overall') delete out.category;
+      if (out.priority !== undefined && !['need', 'want', 'emergency', 'other'].includes(String(out.priority))) throw new BadRequestException('Invalid budget spending priority');
+      if (out.endDate !== undefined && (!validTransactionDate(out.endDate) || String(out.endDate).slice(0, 10) < String(out.startDate).slice(0, 10))) throw new BadRequestException('Budget end date must be valid and on or after its start date');
+      if (out.period === 'custom' && !out.endDate) throw new BadRequestException('Custom budgets require an end date');
+      if (out.notificationThresholds === undefined) out.notificationThresholds = [50, 75, 90, 100];
+      if (!Array.isArray(out.notificationThresholds) || !out.notificationThresholds.length || out.notificationThresholds.some(value => typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 100)) throw new BadRequestException('Notification thresholds must be whole percentages from 1 to 100');
+      out.notificationThresholds = [...new Set(out.notificationThresholds)].sort((a, b) => Number(a) - Number(b));
+      if (out.active !== undefined && typeof out.active !== 'boolean') throw new BadRequestException('Budget active state must be boolean');
+    }
     return out;
   }
   async suggestExpense(owner: string, description: string, merchant?: string): Promise<ExpenseSuggestion> {
@@ -93,6 +107,113 @@ export class FinancialRecordsService {
       }
     }
     return { imported, skipped, failed: errors.length, errors };
+  }
+  async budgetOverview(owner: string, asOfInput?: string) {
+    const asOf = asOfInput ?? new Date().toISOString().slice(0, 10);
+    if (!validTransactionDate(asOf)) throw new BadRequestException('Budget as-of date is invalid');
+    const ownerId = new Types.ObjectId(owner);
+    const [budgets, transactions] = await Promise.all([
+      this.model.find({ ownerId, kind: 'budget' }).sort({ createdAt: -1 }).lean().exec(),
+      this.model.find({ ownerId, kind: 'transaction', 'data.type': 'expense' }).sort({ createdAt: -1 }).lean().exec(),
+    ]);
+    const metrics = budgets.map(budget => {
+      const current = calculateBudgetMetrics(budget, transactions, asOf);
+      if (!current) return null;
+      const history = [];
+      const limit = current.period === 'custom' ? 1 : 6;
+      for (let periodsBack = limit - 1; periodsBack >= 0; periodsBack--) {
+        const previous = calculateBudgetMetrics(budget, transactions, asOf, periodsBack);
+        if (previous) history.push({ periodKey: previous.periodKey, startDate: previous.startDate, endDate: previous.endDate, spent: previous.spent, limitAmount: previous.limitAmount, percentageUsed: previous.percentageUsed });
+      }
+      current.history = history;
+      return current;
+    }).filter((value): value is NonNullable<typeof value> => value !== null);
+    for (const budget of metrics) {
+      if (budget.status === 'planned' || budget.status === 'ended' || budget.percentageUsed < Math.min(...budget.thresholds)) continue;
+      for (const threshold of budget.thresholds.filter(value => budget.percentageUsed >= value)) {
+        const exceeded = budget.percentageUsed > 100 && threshold === 100;
+        const alertType = threshold === 100 ? exceeded ? 'exceeded' : 'reached' : `threshold_${threshold}`;
+        const query = { ownerId, kind: 'budget_alert', 'data.budgetId': budget.budgetId, 'data.periodKey': budget.periodKey, 'data.threshold': threshold, 'data.alertType': alertType };
+        if (await this.model.exists(query)) continue;
+        const data = { budgetId: budget.budgetId, budgetName: budget.name, periodKey: budget.periodKey, threshold, alertType, percentageUsed: budget.percentageUsed, currency: budget.currency, status: exceeded ? 'exceeded' : threshold === 100 ? 'reached' : threshold >= 90 ? 'warning' : threshold >= 75 ? 'approaching' : 'progress', message: exceeded ? `${budget.name} is over its spending limit.` : `${budget.name} has reached ${threshold}% of its limit.` };
+        try { await this.model.create({ ownerId, kind: 'budget_alert', data }); }
+        catch (error) { if ((error as { code?: number })?.code !== 11000) throw error; }
+      }
+    }
+    const active = metrics.filter(metric => metric.status !== 'planned' && metric.status !== 'ended' && budgets.find(budget => String(budget._id) === metric.budgetId)?.data.active !== false);
+    const covered = new Map<string, { currency: string; cents: number }>();
+    for (const metric of active) {
+      const budget = budgets.find(record => String(record._id) === metric.budgetId);
+      if (!budget) continue;
+      const window = getBudgetWindow(budget.data, asOf);
+      if (!window) continue;
+      for (const transaction of transactions) {
+        if (!isExpenseApplicableToBudget(budget.data, transaction.data, window)) continue;
+        const id = String(transaction._id);
+        if (!covered.has(id)) covered.set(id, { currency: metric.currency, cents: Math.round(Number(transaction.data.amount) * 100) });
+      }
+    }
+    const currencyTotals = new Map<string, { allocatedCents: number; uniqueSpendCents: number; activeBudgetCount: number }>();
+    for (const metric of active) {
+      const total = currencyTotals.get(metric.currency) ?? { allocatedCents: 0, uniqueSpendCents: 0, activeBudgetCount: 0 };
+      total.allocatedCents += Math.round(metric.limitAmount * 100);
+      total.activeBudgetCount++;
+      currencyTotals.set(metric.currency, total);
+    }
+    for (const item of covered.values()) {
+      const total = currencyTotals.get(item.currency);
+      if (total) total.uniqueSpendCents += item.cents;
+    }
+    const now = new Date(`${asOf}T00:00:00.000Z`);
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const recentCategories = new Map<string, number>();
+    const recentMonthRecords = transactions.filter(record => {
+      const date = new Date(`${String(record.data.date).slice(0, 10)}T00:00:00.000Z`);
+      return !Number.isNaN(date.getTime()) && date >= monthStart && date <= now && record.data.classificationConfirmed !== false;
+    });
+    for (const transaction of recentMonthRecords) {
+      const key = `${String(transaction.data.currency)}|${String(transaction.data.category ?? 'Other')}`;
+      recentCategories.set(key, (recentCategories.get(key) ?? 0) + Math.round(Number(transaction.data.amount) * 100));
+    }
+    const categoryChanges = metrics.filter(metric => metric.budgetType === 'category' && metric.history.length >= 2).map(metric => {
+      const [previous, current] = metric.history.slice(-2);
+      return { budgetId: metric.budgetId, category: metric.category, currency: metric.currency, previousSpent: previous.spent, currentSpent: current.spent, changePercent: previous.spent ? Math.round((current.spent - previous.spent) / previous.spent * 10000) / 100 : null };
+    });
+    const monthlyHistory = new Map<string, Map<string, number>>();
+    for (const record of transactions.filter(item => item.data.classificationConfirmed !== false)) {
+      const date = new Date(`${String(record.data.date).slice(0, 10)}T00:00:00.000Z`);
+      if (Number.isNaN(date.getTime())) continue;
+      const month = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+      const categoryKey = `${String(record.data.currency)}|${String(record.data.category ?? 'Other')}`;
+      const values = monthlyHistory.get(categoryKey) ?? new Map<string, number>();
+      values.set(month, (values.get(month) ?? 0) + Math.round(Number(record.data.amount) * 100));
+      monthlyHistory.set(categoryKey, values);
+    }
+    const suggestedAmounts = [...monthlyHistory.entries()].filter(([, months]) => months.size >= 3).map(([key, months]) => {
+      const [currency, category] = key.split('|');
+      const values = [...months.values()];
+      const averageCents = Math.round(values.reduce((sum, amount) => sum + amount, 0) / values.length);
+      return { currency, category, suggestedMonthlyLimit: averageCents / 100, monthsWithRecordedExpenses: values.length, explanation: `Average spending across ${values.length} months with recorded expenses; this is a descriptive estimate, not a prediction.` };
+    });
+    const alerts = await this.listBudgetAlerts(owner);
+    return {
+      asOf,
+      transactionPolicy: 'Only expenses count. Income and transfers are excluded. Expenses explicitly marked unconfirmed are excluded; legacy expenses without a confirmation flag count.',
+      budgets: metrics,
+      totalsByCurrency: [...currencyTotals.entries()].map(([currency, value]) => ({ currency, totalAllocation: value.allocatedCents / 100, uniqueExpensesCovered: value.uniqueSpendCents / 100, activeBudgetCount: value.activeBudgetCount })),
+      alerts,
+      insights: {
+        highestSpendingCategories: [...recentCategories.entries()].map(([key, amount]) => { const [currency, category] = key.split('|'); return { currency, category, spent: amount / 100 }; }).sort((a, b) => b.spent - a.spent).slice(0, 5),
+        frequentlyExceededBudgets: metrics.filter(metric => metric.history.filter(item => item.percentageUsed > 100).length >= 2).map(metric => ({ budgetId: metric.budgetId, name: metric.name, exceededPeriods: metric.history.filter(item => item.percentageUsed > 100).length })),
+        spendingChanges: categoryChanges,
+        belowBudgetCategories: metrics.filter(metric => metric.budgetType === 'category' && ['under_budget', 'progress'].includes(metric.status)).map(metric => ({ budgetId: metric.budgetId, category: metric.category, currency: metric.currency, spent: metric.spent, limitAmount: metric.limitAmount, remaining: metric.remaining })),
+        suggestedAmounts,
+        insufficientHistory: suggestedAmounts.length === 0,
+      },
+    };
+  }
+  async listBudgetAlerts(owner: string) {
+    return this.model.find({ ownerId: new Types.ObjectId(owner), kind: 'budget_alert' }).sort({ createdAt: -1 }).limit(50).lean().exec();
   }
   private async account(owner: string, id: string, currency: unknown) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid account');
