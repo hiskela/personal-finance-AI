@@ -123,9 +123,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
-        <p className="text-xs font-medium text-slate-200">Build Stage: Phase 1</p>
+        <p className="text-xs font-medium text-slate-200">Build Stage: Phases 2–4</p>
         <p className="mt-1 text-xs leading-relaxed text-slate-400">
-          Foundation architecture active. User accounts and real ledger data arrive in Phases 2–3.
+          Auth, financial profiles, transactions, expense tracking, and budgets are active. AI insights arrive in Phases 5–7.
         </p>
       </div>
     </div>

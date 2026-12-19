@@ -29,7 +29,7 @@ Copy the `.env.example` file in each service to `.env` before running:
 
 Never commit `.env` files or secrets to version control.
 
-## Running Services (Phase 1 Foundation)
+## Running Services
 
 ### 1. Backend (NestJS API — Port 4000)
 
@@ -70,11 +70,11 @@ npm run dev
 
 ## Development Roadmap
 
-- **Phase 1:** Project structure, frontend, backend, and Python AI service setup (Current)
-- **Phase 2:** Authentication and user financial profiles
-- **Phase 3:** Income and expense transaction management
-- **Phase 4:** Savings goals and financial dashboard
-- **Phase 5:** Financial behaviour feature engineering and learning
-- **Phase 6:** Savings goal forecasting and probability simulation
-- **Phase 7:** Adaptive recommendations and purchase impact simulator
-- **Phase 8:** Integration, testing, security review, and documentation
+- **Phase 1:** Project structure, frontend, backend, and Python AI service setup (Completed)
+- **Phase 2:** Authentication and user financial profiles (Completed)
+- **Phase 3:** Income and expense transaction management (Completed)
+- **Phase 4:** Savings goals, budgets, and financial dashboard (Completed)
+- **Phase 5:** Financial behaviour feature engineering and learning (Planned)
+- **Phase 6:** Savings goal forecasting and probability simulation (Planned)
+- **Phase 7:** Adaptive recommendations and purchase impact simulator (Planned)
+- **Phase 8:** Integration, testing, security review, and documentation (Planned)

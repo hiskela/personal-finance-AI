@@ -75,12 +75,28 @@ export function App() {
       activeSection={activeSection}
       onSelectSection={setActiveSection}
       title="Pace AI Workspace"
-      subtitle="Phase 1 · Architecture & Service Telemetry"
+      subtitle={`Signed in as ${session.fullName}`}
       overallStatus={overallStatus}
       onRefreshHealth={() => void loadHealth(true)}
       isRefreshing={refreshing}
     >
-      <div className="mb-5 flex items-center justify-end gap-3">{error && <p role="status" className="text-sm text-rose-700">{error}</p>}<button className="rounded-lg bg-white px-4 py-2 text-sm" onClick={() => void signOut().then(() => setSession(null)).catch(e => setError(e instanceof Error ? e.message : 'Could not sign out'))}>Sign out</button></div>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-pace-muted">{session.email}</p>
+        <div className="flex items-center gap-3">
+          {error && <p role="status" className="text-xs text-rose-700">{error}</p>}
+          <button
+            type="button"
+            className="rounded-lg border border-pace-border bg-white px-4 py-2 text-sm font-medium text-pace-slate transition hover:bg-slate-50"
+            onClick={() =>
+              void signOut()
+                .then(() => setSession(null))
+                .catch(e => setError(e instanceof Error ? e.message : 'Could not sign out'))
+            }
+          >
+            Sign out
+          </button>
+        </div>
+      </div>
       {activeSection === 'overview' ? <Suspense fallback={<p className="rounded-xl bg-white p-6">Loading your overview…</p>}><DashboardPage onNavigate={setActiveSection} /></Suspense> : activeSection === 'expenses' ? <Suspense fallback={<p className="rounded-xl bg-white p-6">Loading expenses…</p>}><ExpenseExplorerPage /></Suspense> : activeSection === 'budgets' ? <Suspense fallback={<p className="rounded-xl bg-white p-6">Loading budgets…</p>}><BudgetManagementPage /></Suspense> : <FinancialWorkspace activeSection={activeSection} />}
     </AppShell>
   );
