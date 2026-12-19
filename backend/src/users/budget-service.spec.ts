@@ -1,9 +1,11 @@
 import { FinancialRecordsService } from './financial-records.service';
 
+type TestRecord = { _id: string; data: Record<string, unknown> };
+
 describe('budget overview and alert persistence', () => {
   const owner = '507f1f77bcf86cd799439011';
-  let budgets: Array<Record<string, unknown>>;
-  let transactions: Array<Record<string, unknown>>;
+  let budgets: TestRecord[];
+  let transactions: TestRecord[];
   let alerts: Array<Record<string, unknown>>;
   const model = {
     find: jest.fn(),
