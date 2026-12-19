@@ -7,7 +7,7 @@ import { normalizeMerchant, suggestExpense, type ExpenseSuggestion } from './exp
 import { calculateBudgetMetrics, getBudgetWindow, isExpenseApplicableToBudget } from './budget-calculations';
 
 const FIELDS: Record<string, string[]> = {
-  profile: ['fullName', 'preferredCurrency', 'country', 'planningPreferences'],
+  profile: ['fullName', 'preferredCurrency', 'country', 'employmentType', 'incomeFrequency', 'financialGoals', 'planningPreferences'],
   income: ['name', 'amount', 'currency', 'frequency', 'expectedPaymentDate', 'startDate', 'endDate', 'active'],
   account: ['name', 'type', 'currency', 'openingBalance', 'currentBalance', 'description', 'active'],
   savings: ['location', 'amount', 'currency', 'lastUpdated', 'notes'],
@@ -16,6 +16,10 @@ const FIELDS: Record<string, string[]> = {
   goal: ['name', 'targetAmount', 'currentAmount', 'currency', 'deadline', 'priority', 'description'],
   budget: ['name', 'budgetType', 'category', 'priority', 'limitAmount', 'currency', 'period', 'startDate', 'endDate', 'notificationThresholds', 'active'],
 };
+const ACCOUNT_TYPES = ['cash', 'bank', 'mobile_money', 'savings', 'other'];
+const FREQUENCIES = ['monthly', 'weekly', 'biweekly', 'daily', 'irregular', 'one-time'];
+const EMPLOYMENT_TYPES = ['salaried', 'self_employed', 'freelance', 'student', 'business_owner', 'mixed', 'other'];
+const CURRENCY_CODE = /^[A-Z]{3}$/;
 const cents = (value: unknown) => Math.round(Number(value) * 100);
 function validTransactionDate(value: unknown): boolean {
   const text = String(value);
@@ -34,6 +38,29 @@ export class FinancialRecordsService {
     const out: Record<string, unknown> = {};
     for (const key of FIELDS[kind]) if (value[key] !== undefined) out[key] = value[key];
     for (const key of ['amount', 'openingBalance', 'currentBalance', 'targetAmount', 'currentAmount', 'limitAmount']) if (out[key] !== undefined && (typeof out[key] !== 'number' || !Number.isFinite(out[key]) || (out[key] as number) < 0 || Math.abs((out[key] as number) - cents(out[key]) / 100) > 1e-8)) throw new BadRequestException(`${key} must be a non-negative amount with at most two decimal places`);
+    for (const key of ['currency', 'preferredCurrency']) {
+      if (out[key] !== undefined) {
+        if (typeof out[key] !== 'string') throw new BadRequestException(`${key} must be a 3-letter currency code`);
+        const normalized = out[key].trim().toUpperCase();
+        if (!CURRENCY_CODE.test(normalized)) throw new BadRequestException(`${key} must be a 3-letter currency code (for example ETB or USD)`);
+        out[key] = normalized;
+      }
+    }
+    if (kind === 'profile') {
+      if (out.fullName !== undefined && (typeof out.fullName !== 'string' || !out.fullName.trim())) throw new BadRequestException('Full name must be a non-empty string');
+      if (out.employmentType !== undefined && !EMPLOYMENT_TYPES.includes(String(out.employmentType))) throw new BadRequestException('Invalid employment or income type');
+      if (out.incomeFrequency !== undefined && !FREQUENCIES.includes(String(out.incomeFrequency))) throw new BadRequestException('Invalid income frequency');
+    }
+    if (kind === 'account') {
+      if (out.name !== undefined && (typeof out.name !== 'string' || !out.name.trim())) throw new BadRequestException('Account name must be a non-empty string');
+      if (out.type !== undefined && !ACCOUNT_TYPES.includes(String(out.type))) throw new BadRequestException('Invalid account type');
+      if (out.active !== undefined && typeof out.active !== 'boolean') throw new BadRequestException('Account active state must be boolean');
+    }
+    if (kind === 'income' || kind === 'obligation') {
+      if (out.name !== undefined && (typeof out.name !== 'string' || !out.name.trim())) throw new BadRequestException('Name must be a non-empty string');
+      if (out.frequency !== undefined && !FREQUENCIES.includes(String(out.frequency))) throw new BadRequestException('Invalid frequency');
+      if (out.active !== undefined && typeof out.active !== 'boolean') throw new BadRequestException('Active state must be boolean');
+    }
     if (kind === 'transaction') {
       if (!Number.isFinite(out.amount as number) || (out.amount as number) <= 0) throw new BadRequestException('Transaction amount must be greater than zero');
       if (!['income', 'expense', 'transfer'].includes(String(out.type))) throw new BadRequestException('Invalid transaction type');
@@ -241,9 +268,20 @@ export class FinancialRecordsService {
       catch (error) { await this.adjust(owner, String(data.accountId), amount); throw error; }
     }
   }
+  private mapCastError(error: unknown): never {
+    if (typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'CastError') {
+      throw new NotFoundException('Record not found');
+    }
+    throw error;
+  }
   list(owner: string, kind: string) { return this.model.find({ ownerId: new Types.ObjectId(owner), kind }).sort({ createdAt: -1 }).lean().exec(); }
   async get(owner: string, kind: string, id: string) {
-    const result = await this.model.findOne({ _id: id, ownerId: owner, kind }).lean().exec();
+    let result: unknown;
+    try {
+      result = await this.model.findOne({ _id: id, ownerId: owner, kind }).lean().exec();
+    } catch (error) {
+      this.mapCastError(error);
+    }
     if (!result) throw new NotFoundException('Record not found');
     return result;
   }
@@ -286,7 +324,12 @@ export class FinancialRecordsService {
         throw error;
       }
     }
-    const result = await this.model.findOneAndUpdate({ _id: id, ownerId: owner, kind }, { $set: { data: this.clean(kind, data) } }, { new: true, runValidators: true }).lean().exec();
+    let result: unknown;
+    try {
+      result = await this.model.findOneAndUpdate({ _id: id, ownerId: owner, kind }, { $set: { data: this.clean(kind, data) } }, { new: true, runValidators: true }).lean().exec();
+    } catch (error) {
+      this.mapCastError(error);
+    }
     if (!result) throw new NotFoundException('Record not found'); return result;
   }
   async remove(owner: string, kind: string, id: string) {
@@ -295,13 +338,23 @@ export class FinancialRecordsService {
       if (history) throw new BadRequestException('Accounts with transaction history cannot be deleted');
     }
     if (kind === 'transaction') {
-      const record = await this.model.findOne({ _id: id, ownerId: new Types.ObjectId(owner), kind }).exec();
+      let record: FinancialRecordDocument | null = null;
+      try {
+        record = await this.model.findOne({ _id: id, ownerId: new Types.ObjectId(owner), kind }).exec();
+      } catch (error) {
+        this.mapCastError(error);
+      }
       if (!record) throw new NotFoundException('Record not found');
       await this.apply(owner, record.data, -1);
       await record.deleteOne();
       return { deleted: true };
     }
-    const result = await this.model.deleteOne({ _id: id, ownerId: owner, kind }).exec();
+    let result: { deletedCount?: number };
+    try {
+      result = await this.model.deleteOne({ _id: id, ownerId: owner, kind }).exec();
+    } catch (error) {
+      this.mapCastError(error);
+    }
     if (!result.deletedCount) throw new NotFoundException('Record not found'); return { deleted: true };
   }
 }

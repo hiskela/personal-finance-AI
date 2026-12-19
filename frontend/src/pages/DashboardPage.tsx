@@ -26,13 +26,14 @@ export function DashboardPage({ onNavigate }: { onNavigate: (section: NavSection
       .catch(e => setError(e instanceof Error ? e.message : 'Financial data is unavailable'))
       .finally(() => setLoading(false));
   }, []);
-  const currency = String(accounts[0]?.data.currency ?? 'ETB');
+  const currency = String(profile[0]?.data.preferredCurrency || accounts[0]?.data.currency || 'ETB');
   const accountTotal = sumBalances(accounts.filter(x => x.data.currency === currency));
   const start = new Date(); start.setDate(1); start.setHours(0, 0, 0, 0);
   const period = transactions.filter(x => new Date(String(x.data.date)).getTime() >= start.getTime() && x.data.currency === currency);
   const income = sumRecords(period.filter(x => x.data.type === 'income'));
   const expenses = sumRecords(period.filter(x => x.data.type === 'expense'));
   const currentSavings = sumBalances(accounts.filter(x => x.data.currency === currency && x.data.type === 'savings'));
+  const recordedSavings = sumRecords(savings.filter(x => x.data.currency === currency));
   const now = new Date();
   const cashFlow = Array.from({ length: 6 }, (_, offset) => {
     const month = new Date(now.getFullYear(), now.getMonth() - 5 + offset, 1);
@@ -60,7 +61,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (section: NavSection
     {error && <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800">{error}</p>}
     {!accounts.length && <p className="rounded-xl border border-pace-border bg-white p-4 text-sm">Start by adding a financial account. Your overview will fill in as you record real financial activity.</p>}
     <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      {[['Account balances', accountTotal], ['Income this month', income], ['Expenses this month', expenses], ['Savings accounts', currentSavings]].map(([label, value]) => <article key={String(label)} className="rounded-xl border border-pace-border bg-white p-5"><p className="text-sm text-pace-muted">{label}</p><p className="mt-2 text-2xl font-semibold tabular-nums text-pace-ink">{money(Number(value), currency)}</p></article>)}
+      {[['Account balances', accountTotal], ['Income this month', income], ['Expenses this month', expenses], ['Savings accounts', currentSavings]].map(([label, value]) => <article key={String(label)} className="rounded-xl border border-pace-border bg-white p-5"><p className="text-sm text-pace-muted">{label}</p><p className="mt-2 text-2xl font-semibold tabular-nums text-pace-ink">{money(Number(value), currency)}</p>{label === 'Savings accounts' && recordedSavings > 0 && <p className="mt-1 text-xs text-pace-muted">{money(recordedSavings, currency)} recorded separately</p>}</article>)}
     </section>
     <section className="grid gap-6 lg:grid-cols-2">
       <article className="rounded-xl border border-pace-border bg-white p-5"><h2 className="font-semibold">Recent transactions</h2>{transactions.length ? <ul className="mt-3 divide-y">{transactions.slice(0, 6).map(t => <li key={t._id} className="flex justify-between gap-3 py-3 text-sm"><span>{String(t.data.description || t.data.category || t.data.type)}<span className="ml-2 text-xs text-slate-500">{String(t.data.date ?? '')}</span></span><span className="tabular-nums">{t.data.type === 'expense' ? '−' : t.data.type === 'income' ? '+' : '↔'} {money(Number(t.data.amount), String(t.data.currency))}</span></li>)}</ul> : <p className="mt-3 text-sm text-pace-muted">No transactions recorded yet.</p>}</article>

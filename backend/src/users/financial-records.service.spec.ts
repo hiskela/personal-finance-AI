@@ -149,4 +149,31 @@ describe('FinancialRecordsService ownership and validation', () => {
     await service.create(owner, 'transaction', { amount: 3, currency: 'ETB', type: 'expense', accountId: sourceId, date: '2026-12-01', category: 'My custom category', priority: 'want', classificationConfirmed: true, classificationCorrected: true, classificationMethod: 'user_confirmed' });
     expect(transactions['txn-0'].data).toMatchObject({ category: 'My custom category', priority: 'want', classificationConfirmed: true, classificationCorrected: true, classificationMethod: 'user_confirmed', source: 'manual' });
   });
+
+  it('validates account types, strips banking credentials, and allows supported accounts', async () => {
+    expect(() => service.create(owner, 'account', { name: 'Wallet', type: 'expense', currency: 'ETB', openingBalance: 0 })).toThrow(BadRequestException);
+    expect(() => service.create(owner, 'account', { name: 'Wallet', type: 'cash', currency: 'ET', openingBalance: 0 })).toThrow(BadRequestException);
+    await service.create(owner, 'account', { name: 'Telebirr', type: 'mobile_money', currency: 'etb', openingBalance: 250, pin: '1234', password: 'secret' } as Record<string, unknown>);
+    expect(model.create).toHaveBeenCalledWith({
+      ownerId: expect.anything(),
+      kind: 'account',
+      data: { name: 'Telebirr', type: 'mobile_money', currency: 'ETB', openingBalance: 250 },
+    });
+  });
+
+  it('validates profile and income frequency fields and normalizes preferredCurrency', async () => {
+    expect(() => service.create(owner, 'income', { name: 'Salary', amount: 5000, currency: 'ETB', frequency: 'quarterly' })).toThrow(BadRequestException);
+    expect(() => service.create(owner, 'profile', { fullName: 'Abebe', employmentType: 'invalid_type', preferredCurrency: 'ETB' })).toThrow(BadRequestException);
+    await service.create(owner, 'profile', { fullName: 'Abebe', country: 'Ethiopia', preferredCurrency: 'etb', employmentType: 'freelance', incomeFrequency: 'irregular', financialGoals: 'Emergency fund' });
+    expect(model.create).toHaveBeenCalledWith({
+      ownerId: expect.anything(),
+      kind: 'profile',
+      data: { fullName: 'Abebe', country: 'Ethiopia', preferredCurrency: 'ETB', employmentType: 'freelance', incomeFrequency: 'irregular', financialGoals: 'Emergency fund' },
+    });
+  });
+
+  it('maps Mongoose CastError to NotFoundException on get', async () => {
+    model.findOne.mockReturnValueOnce({ lean: () => ({ exec: jest.fn().mockRejectedValue({ name: 'CastError' }) }) });
+    await expect(service.get(owner, 'account', 'not-an-object-id')).rejects.toThrow(NotFoundException);
+  });
 });
